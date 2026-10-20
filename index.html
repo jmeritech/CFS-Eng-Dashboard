@@ -9,9 +9,9 @@
 <!--  CONFIG - EDIT THESE THREE LINES (instructions are in chat)    -->
 <!-- ============================================================= -->
 <script>
-  const SUPABASE_URL  = "https://nlwqxvxynhzwafbwhvcz.supabase.co"; // ← paste your Project URL
-  const SUPABASE_KEY  = "sb_publishable_I2ln_SP-FEbJso9FwcYrEQ_gFWyy0vP";                 // ← paste your publishable (anon) key
-  const EDIT_PASSWORD = "$Nerd$";                            // ← set the shared edit password
+  const SUPABASE_URL  = "https://nlwqxvxynhzwafbwhvcz.supabase.co"; // paste your Project URL
+  const SUPABASE_KEY  = "sb_publishable_I2ln_SP-FEbJso9FwcYrEQ_gFWyy0vP";                 // paste your publishable (anon) key
+  const EDIT_PASSWORD = "$Nerd$";                            // set the shared edit password
 </script>
 <!-- ============================================================= -->
 
@@ -59,6 +59,14 @@
     border-radius:8px;background:#fff;color:var(--ink)}
   .toolbar input:focus,.toolbar select:focus{outline:2px solid var(--cfs-blue);outline-offset:-1px}
   .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden}
+  .panel+.panel{margin-top:18px}
+  .section-head{display:flex;align-items:center;gap:10px;padding:14px 18px;cursor:pointer;user-select:none;
+    background:#fafbfc;border-bottom:1px solid var(--line)}
+  .section-head:hover{background:#f3f5f7}
+  .section-head .caret{color:var(--muted);font-size:12px;transition:.15s}
+  .section-head.open .caret{transform:rotate(90deg)}
+  .section-head h2{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
+  .section-head .count{font-size:12px;font-weight:600;color:var(--muted);background:#eef0f3;border-radius:99px;padding:2px 9px}
   table{width:100%;border-collapse:collapse;font-size:14px}
   thead th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);
     font-weight:700;padding:13px 16px;border-bottom:1px solid var(--line);background:#fafbfc;cursor:pointer;
@@ -67,11 +75,12 @@
   thead th.nosort{cursor:default}thead th.nosort:hover{color:var(--muted)}
   tbody td{padding:13px 16px;border-bottom:1px solid var(--line);vertical-align:middle}
   tbody tr.proj-row:hover{background:#f8fafc}
+  tr.archived .proj-name{color:var(--muted)}
   .proj-name{font-weight:600}.proj-meta{font-size:12px;color:var(--muted);margin-top:2px}
   .caret{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;
     cursor:pointer;color:var(--muted);font-size:11px;transition:.15s;flex-shrink:0}
   .caret:hover{background:#eef0f3;color:var(--ink)}
-  .caret.open{transform:rotate(90deg)}
+  .rowcaret.open{transform:rotate(90deg)}
   .name-cell{display:flex;align-items:flex-start;gap:8px}
   .subcount{display:inline-block;font-size:11px;font-weight:600;color:var(--muted);background:#f0f1f2;
     border-radius:99px;padding:1px 7px;margin-left:6px;vertical-align:middle}
@@ -95,7 +104,6 @@
   tbody tr.proj-row:hover .row-actions{opacity:1}
   .icon-btn{border:none;background:none;cursor:pointer;font-size:14px;color:var(--muted);padding:4px 6px;border-radius:6px}
   .icon-btn:hover{background:#eef0f3;color:var(--ink)}.icon-btn.del:hover{color:var(--cfs-red)}
-  /* sub-task drawer */
   tr.sub-row>td{padding:0;border-bottom:1px solid var(--line);background:#fafbfc}
   .sub-wrap{padding:6px 16px 14px 46px}
   .sub-item{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:8px}
@@ -113,7 +121,7 @@
   .sub-empty{font-size:12px;color:var(--muted);padding:6px 8px}
   .sub-toggle{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);padding:4px 8px 0;cursor:pointer;user-select:none}
   .sub-toggle input{accent-color:var(--cfs-blue);cursor:pointer}
-  .empty{padding:50px 20px;text-align:center;color:var(--muted)}
+  .empty{padding:40px 20px;text-align:center;color:var(--muted)}
   .empty h3{color:var(--ink);font-size:16px;margin-bottom:6px}
   .overlay{position:fixed;inset:0;background:rgba(20,28,38,.45);display:none;align-items:center;
     justify-content:center;z-index:50;padding:20px}
@@ -175,6 +183,7 @@
     <span class="status-msg" id="statusMsg"></span>
   </div>
 
+  <!-- Active projects -->
   <div class="panel">
     <table>
       <thead><tr>
@@ -184,14 +193,26 @@
         <th data-sort="priority" class="hide-sm">Priority</th>
         <th data-sort="owner" class="hide-sm">Owner</th>
         <th data-sort="due">Due</th>
-        <th class="nosort" style="width:60px"></th>
+        <th class="nosort" style="width:86px"></th>
       </tr></thead>
       <tbody id="tbody"></tbody>
     </table>
     <div class="empty" id="empty" style="display:none">
-      <h3>No projects yet</h3>
-      <p>Unlock editing and add your first project to get started.</p>
+      <h3>No active projects</h3>
+      <p>Unlock editing and add a project, or expand the archive below.</p>
     </div>
+  </div>
+
+  <!-- Archived projects -->
+  <div class="panel" id="archivePanel" style="display:none">
+    <div class="section-head" id="archiveHead">
+      <span class="caret">▶</span>
+      <h2>Archived</h2>
+      <span class="count" id="archiveCount">0</span>
+    </div>
+    <table id="archiveTable" style="display:none">
+      <tbody id="archiveBody"></tbody>
+    </table>
   </div>
 </div>
 
@@ -240,7 +261,7 @@
 
 <script>
 let sb=null, projects=[], subtasks={}, editingId=null, canEdit=false, sortKey="due", sortDir=1;
-let openRows=new Set();
+let openRows=new Set(), archiveOpen=false;
 const $=s=>document.querySelector(s);
 const tbody=$("#tbody");
 
@@ -281,7 +302,10 @@ function computedProgress(p){
 function initials(n){ return (n||"?").split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase(); }
 function statusClass(s){ return {"On track":"b-track","At risk":"b-risk","Complete":"b-done","On hold":"b-hold"}[s]||"b-hold"; }
 function daysUntil(d){ if(!d) return null; return Math.round((new Date(d)-new Date().setHours(0,0,0,0))/864e5); }
-function fmtDue(d){
+function fmtDue(p){
+  // Completed projects don't show a due date at all.
+  if(p.status==="Complete") return {txt:"—",cls:""};
+  const d=p.due;
   if(!d) return {txt:"—",cls:""};
   const n=daysUntil(d), txt=new Date(d).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"});
   if(n<0) return {txt:txt+" · overdue",cls:"over"};
@@ -290,45 +314,31 @@ function fmtDue(d){
 }
 function esc(s){ return (s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 
-/* ---------- render ---------- */
-function render(){
-  const q=$("#search").value.toLowerCase(), sf=$("#statusFilter").value, pf=$("#prioFilter").value;
-  let list=projects.filter(p=>{
-    const hay=((p.name||"")+" "+(p.owner||"")+" "+(p.tag||"")+" "+(p.notes||"")).toLowerCase();
-    return (!q||hay.includes(q))&&(!sf||p.status===sf)&&(!pf||p.priority===pf);
-  });
-  list.sort((a,b)=>{
-    let x=sortKey==="progress"?computedProgress(a):a[sortKey];
-    let y=sortKey==="progress"?computedProgress(b):b[sortKey];
-    if(x==null)x=""; if(y==null)y="";
-    if(x<y)return -sortDir; if(x>y)return sortDir; return 0;
-  });
-  renderKpis();
-  tbody.innerHTML="";
-  $("#empty").style.display=list.length?"none":"block";
-  for(const p of list){
-    const due=fmtDue(p.due), prog=computedProgress(p), full=(prog>=100);
-    const subs=subtasks[p.id]||[], isOpen=openRows.has(p.id);
-    const tr=document.createElement("tr");
-    tr.className="proj-row";
-    tr.innerHTML=`
-      <td><div class="name-cell">
-        <span class="caret ${isOpen?'open':''}" data-toggle="${p.id}">▶</span>
-        <div><div class="proj-name">${esc(p.name)}${subs.length?`<span class="subcount">${subs.filter(s=>s.done).length}/${subs.length}</span>`:""}</div>
-        <div class="proj-meta">${esc(p.tag||"")}${p.notes?" · "+esc(p.notes.slice(0,52))+(p.notes.length>52?"…":""):""}</div></div>
-      </div></td>
-      <td><span class="badge ${statusClass(p.status)}">${esc(p.status)}</span></td>
-      <td><div class="pwrap"><div class="pbar ${full?'full':''}"><i style="width:${Math.min(100,Math.max(0,prog))}%"></i></div>
-        <span>${prog}%</span>${p.auto_progress?' <span class="auto-tag">auto</span>':''}</div></td>
-      <td class="hide-sm"><span class="prio ${(p.priority||'').toLowerCase()}">${esc(p.priority)}</span></td>
-      <td class="hide-sm"><div class="owner"><div class="avatar">${initials(p.owner)}</div>${esc(p.owner||"—")}</div></td>
-      <td><span class="due ${due.cls}">${due.txt}</span></td>
-      <td>${canEdit?`<div class="row-actions">
-        <button class="icon-btn" title="Edit" data-edit="${p.id}">✏️</button>
-        <button class="icon-btn del" title="Delete" data-del="${p.id}">🗑️</button></div>`:""}</td>`;
-    tbody.appendChild(tr);
-    if(isOpen) tbody.appendChild(subRow(p,subs));
-  }
+/* ---------- row builders ---------- */
+function projectRow(p,isArchived){
+  const due=fmtDue(p), prog=computedProgress(p), full=(prog>=100);
+  const subs=subtasks[p.id]||[], isOpen=openRows.has(p.id);
+  const tr=document.createElement("tr");
+  tr.className="proj-row"+(isArchived?" archived":"");
+  tr.innerHTML=`
+    <td><div class="name-cell">
+      <span class="caret rowcaret ${isOpen?'open':''}" data-toggle="${p.id}">▶</span>
+      <div><div class="proj-name">${esc(p.name)}${subs.length?`<span class="subcount">${subs.filter(s=>s.done).length}/${subs.length}</span>`:""}</div>
+      <div class="proj-meta">${esc(p.tag||"")}${p.notes?" · "+esc(p.notes.slice(0,52))+(p.notes.length>52?"…":""):""}</div></div>
+    </div></td>
+    <td><span class="badge ${statusClass(p.status)}">${esc(p.status)}</span></td>
+    <td><div class="pwrap"><div class="pbar ${full?'full':''}"><i style="width:${Math.min(100,Math.max(0,prog))}%"></i></div>
+      <span>${prog}%</span>${p.auto_progress?' <span class="auto-tag">auto</span>':''}</div></td>
+    <td class="hide-sm"><span class="prio ${(p.priority||'').toLowerCase()}">${esc(p.priority)}</span></td>
+    <td class="hide-sm"><div class="owner"><div class="avatar">${initials(p.owner)}</div>${esc(p.owner||"—")}</div></td>
+    <td><span class="due ${due.cls}">${due.txt}</span></td>
+    <td>${canEdit?`<div class="row-actions">
+      ${isArchived
+        ? `<button class="icon-btn" title="Restore to active" data-restore="${p.id}">↩️</button>`
+        : `<button class="icon-btn" title="Edit" data-edit="${p.id}">✏️</button>
+           <button class="icon-btn" title="Archive" data-archive="${p.id}">📦</button>`}
+      <button class="icon-btn del" title="Delete" data-del="${p.id}">🗑️</button></div>`:""}</td>`;
+  return tr;
 }
 
 function subRow(p,subs){
@@ -352,7 +362,53 @@ function subRow(p,subs){
   return tr;
 }
 
+/* ---------- render ---------- */
+function matchesFilter(p){
+  const q=$("#search").value.toLowerCase(), sf=$("#statusFilter").value, pf=$("#prioFilter").value;
+  const hay=((p.name||"")+" "+(p.owner||"")+" "+(p.tag||"")+" "+(p.notes||"")).toLowerCase();
+  return (!q||hay.includes(q))&&(!sf||p.status===sf)&&(!pf||p.priority===pf);
+}
+function sortList(list){
+  return list.sort((a,b)=>{
+    let x=sortKey==="progress"?computedProgress(a):a[sortKey];
+    let y=sortKey==="progress"?computedProgress(b):b[sortKey];
+    if(x==null)x=""; if(y==null)y="";
+    if(x<y)return -sortDir; if(x>y)return sortDir; return 0;
+  });
+}
+function render(){
+  renderKpis();
+  const active=sortList(projects.filter(p=>!p.archived && matchesFilter(p)));
+  const archived=sortList(projects.filter(p=>p.archived && matchesFilter(p)));
+
+  // active table
+  tbody.innerHTML="";
+  $("#empty").style.display=active.length?"none":"block";
+  for(const p of active){
+    tbody.appendChild(projectRow(p,false));
+    if(openRows.has(p.id)) tbody.appendChild(subRow(p,subtasks[p.id]||[]));
+  }
+
+  // archive section
+  const panel=$("#archivePanel");
+  if(archived.length){
+    panel.style.display="block";
+    $("#archiveCount").textContent=archived.length;
+    $("#archiveHead").classList.toggle("open",archiveOpen);
+    const at=$("#archiveTable"); at.style.display=archiveOpen?"table":"none";
+    const ab=$("#archiveBody"); ab.innerHTML="";
+    if(archiveOpen){
+      for(const p of archived){
+        ab.appendChild(projectRow(p,true));
+        if(openRows.has(p.id)) ab.appendChild(subRow(p,subtasks[p.id]||[]));
+      }
+    }
+  } else {
+    panel.style.display="none";
+  }
+}
 function renderKpis(){
+  // KPIs count ALL projects, archived included.
   const c=s=>projects.filter(p=>p.status===s).length;
   $("#kpis").innerHTML=`
     <div class="kpi total"><div class="num">${projects.length}</div><div class="lbl">Total projects</div></div>
@@ -420,6 +476,13 @@ async function saveFromModal(){
   closeModal(); flash("Saved ✓"); await loadProjects();
 }
 
+/* ---------- archive operations ---------- */
+async function setArchived(id,on){
+  const {error}=await sb.from("projects").update({archived:on}).eq("id",id);
+  if(error){ flash((on?"Archive":"Restore")+" failed: "+error.message); return; }
+  flash(on?"Archived":"Restored"); await loadProjects();
+}
+
 /* ---------- sub-task operations ---------- */
 async function addSubtask(projectId,input){
   const title=input.value.trim(); if(!title) return;
@@ -454,38 +517,49 @@ $("#overlay").onclick=e=>{ if(e.target===$("#overlay"))closeModal(); };
 $("#pwOverlay").onclick=e=>{ if(e.target===$("#pwOverlay"))$("#pwOverlay").classList.remove("show"); };
 document.addEventListener("keydown",e=>{ if(e.key==="Escape"){closeModal();$("#pwOverlay").classList.remove("show");} });
 $("#search").oninput=render; $("#statusFilter").onchange=render; $("#prioFilter").onchange=render;
+$("#archiveHead").onclick=()=>{ archiveOpen=!archiveOpen; render(); };
 
-tbody.addEventListener("click",async e=>{
+function handleRowClick(e){
   const t=e.target;
   const tog=t.dataset.toggle;
   if(tog){ const id=+tog; if(openRows.has(id))openRows.delete(id); else openRows.add(id); render(); return; }
-  const ed=t.dataset.edit, dl=t.dataset.del, subdel=t.dataset.subdel, subadd=t.dataset.subadd;
+  const ed=t.dataset.edit, dl=t.dataset.del, arc=t.dataset.archive, res=t.dataset.restore,
+        subdel=t.dataset.subdel, subadd=t.dataset.subadd;
   if(ed) openModal(projects.find(p=>p.id==ed));
+  else if(arc) setArchived(+arc,true);
+  else if(res) setArchived(+res,false);
   else if(dl){
     const p=projects.find(x=>x.id==dl);
     if(confirm(`Delete "${p.name}" and all its sub-tasks? This can't be undone.`)){
-      const {error}=await sb.from("projects").delete().eq("id",dl);
-      if(error){ flash("Delete failed: "+error.message); return; }
-      flash("Deleted"); await loadProjects();
+      sb.from("projects").delete().eq("id",dl).then(({error})=>{
+        if(error){ flash("Delete failed: "+error.message); return; }
+        flash("Deleted"); loadProjects();
+      });
     }
   }
   else if(subdel) deleteSubtask(+subdel);
   else if(subadd) addSubtask(+subadd, document.querySelector(`[data-subadd-input="${subadd}"]`));
-});
-tbody.addEventListener("change",e=>{
+}
+function handleRowChange(e){
   const chk=e.target.dataset.check, auto=e.target.dataset.autoprog;
   if(chk) toggleSubtask(+chk, e.target.checked);
   else if(auto) setAutoProgress(+auto, e.target.checked);
-});
-tbody.addEventListener("keydown",e=>{
+}
+function handleRowKey(e){
   if(e.key==="Enter"&&e.target.dataset.subaddInput) addSubtask(+e.target.dataset.subaddInput, e.target);
-});
+}
+tbody.addEventListener("click",handleRowClick);
+tbody.addEventListener("change",handleRowChange);
+tbody.addEventListener("keydown",handleRowKey);
+$("#archiveBody").addEventListener("click",handleRowClick);
+$("#archiveBody").addEventListener("change",handleRowChange);
+$("#archiveBody").addEventListener("keydown",handleRowKey);
 
 document.querySelectorAll("thead th[data-sort]").forEach(th=>{
   th.onclick=()=>{ const k=th.dataset.sort; if(sortKey===k)sortDir*=-1; else {sortKey=k;sortDir=1;} render(); };
 });
 $("#exportBtn").onclick=()=>{
-  const cols=["name","status","progress","priority","owner","due","tag","notes"];
+  const cols=["name","status","progress","priority","owner","due","tag","notes","archived"];
   const rows=[cols.join(",")].concat(projects.map(p=>{
     const r={...p,progress:computedProgress(p)};
     return cols.map(c=>`"${(r[c]??"").toString().replace(/"/g,'""')}"`).join(",");
