@@ -111,9 +111,22 @@
   .sub-item input[type=checkbox]{width:16px;height:16px;accent-color:var(--cfs-blue);cursor:pointer;flex-shrink:0}
   .sub-item .stitle{flex:1;font-size:13px}
   .sub-item.done .stitle{text-decoration:line-through;color:var(--muted)}
-  .sub-del{border:none;background:none;cursor:pointer;color:var(--muted);font-size:13px;padding:3px 6px;border-radius:6px;opacity:0}
-  .sub-item:hover .sub-del{opacity:1}.sub-del:hover{color:var(--cfs-red);background:#fdeaec}
+  .sub-item .due{font-size:12px;white-space:nowrap;color:var(--muted)}
+  .sub-item .due.over{color:var(--cfs-red)}.sub-item .due.soon{color:var(--warn)}
+  .sub-btn{border:none;background:none;cursor:pointer;color:var(--muted);font-size:13px;padding:3px 6px;border-radius:6px;opacity:0}
+  .sub-item:hover .sub-btn,.sub-item:focus-within .sub-btn{opacity:1}
+  .sub-btn:hover{color:var(--ink);background:#e3e6ea}.sub-btn.del:hover{color:var(--cfs-red);background:#fdeaec}
+  .sub-btn:disabled,.sub-btn:disabled:hover{color:#cfd3d8;background:none;cursor:default}
+  @media(hover:none){.sub-btn{opacity:1}}
+  .sub-grip{cursor:grab;color:var(--muted);font-size:14px;line-height:1;padding:3px 2px;user-select:none}
+  .sub-item.dragging{opacity:.4}
+  .sub-item.drop-before{box-shadow:0 -2px 0 var(--cfs-blue)}.sub-item.drop-after{box-shadow:0 2px 0 var(--cfs-blue)}
+  .sub-item.editing{flex-wrap:wrap}
+  .sub-item.editing input:not([type=checkbox]){font:inherit;font-size:13px;padding:6px 9px;border:1px solid var(--line);border-radius:7px;background:#fff}
+  .sub-item.editing input[type=text]{flex:1;min-width:160px}
+  .sub-item.editing .btn{font-size:12px;padding:5px 10px}
   .sub-add{display:flex;gap:8px;align-items:center;padding:8px 8px 2px}
+  .sub-add input[type=date]{flex:0 0 auto}
   .sub-add input{flex:1;font:inherit;font-size:13px;padding:7px 10px;border:1px solid var(--line);border-radius:7px}
   .sub-add input:focus{outline:2px solid var(--cfs-blue);outline-offset:-1px}
   .sub-add button{font:inherit;font-size:12px;font-weight:600;padding:7px 12px;border-radius:7px;border:1px solid var(--cfs-blue);
@@ -262,6 +275,9 @@
 <script>
 let sb=null, projects=[], subtasks={}, editingId=null, canEdit=false, sortKey="due", sortDir=1;
 let openRows=new Set(), archiveOpen=false;
+let subExtras=true;    // false when the subtasks table lacks the "due" / "position" columns
+let editingSub=null;   // sub-task being edited inline: {id,title,due}
+let dragSub=null, savingOrder=false;
 const $=s=>document.querySelector(s);
 const tbody=$("#tbody");
 
@@ -285,6 +301,10 @@ async function loadProjects(){
   projects=data||[];
   const {data:st,error:e2}=await sb.from("subtasks").select("*").order("id",{ascending:true});
   if(e2){ showBanner("Couldn't load sub-tasks: "+e2.message); }
+  if(st&&st.length) subExtras="due" in st[0] && "position" in st[0];
+  // Manual order first; sub-tasks never reordered (no position) go last, oldest first.
+  const pos=s=>s.position??Number.MAX_SAFE_INTEGER;
+  (st||[]).sort((a,b)=>pos(a)-pos(b)||a.id-b.id);
   subtasks={};
   (st||[]).forEach(s=>{ (subtasks[s.project_id]=subtasks[s.project_id]||[]).push(s); });
   render();
@@ -301,13 +321,15 @@ function computedProgress(p){
 /* ---------- misc helpers ---------- */
 function initials(n){ return (n||"?").split(/\s+/).map(w=>w[0]).slice(0,2).join("").toUpperCase(); }
 function statusClass(s){ return {"On track":"b-track","At risk":"b-risk","Complete":"b-done","On hold":"b-hold"}[s]||"b-hold"; }
-function daysUntil(d){ if(!d) return null; return Math.round((new Date(d)-new Date().setHours(0,0,0,0))/864e5); }
+// Read YYYY-MM-DD as a local date; new Date("YYYY-MM-DD") is UTC and shows a day early in the US.
+function localDate(d){ return new Date(d+"T00:00:00"); }
+function daysUntil(d){ if(!d) return null; return Math.round((localDate(d)-new Date().setHours(0,0,0,0))/864e5); }
 function fmtDue(p){
   // Completed projects don't show a due date at all.
   if(p.status==="Complete") return {txt:"—",cls:""};
   const d=p.due;
   if(!d) return {txt:"—",cls:""};
-  const n=daysUntil(d), txt=new Date(d).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"});
+  const n=daysUntil(d), txt=localDate(d).toLocaleDateString(undefined,{month:"short",day:"numeric",year:"numeric"});
   if(n<0) return {txt:txt+" · overdue",cls:"over"};
   if(n<=7) return {txt:txt+" · "+n+"d",cls:"soon"};
   return {txt,cls:""};
@@ -341,19 +363,43 @@ function projectRow(p,isArchived){
   return tr;
 }
 
+function subDue(s){
+  if(!s.due) return "";
+  const d=fmtDue(s);
+  // Finished sub-tasks keep their date but are never flagged overdue.
+  return s.done ? `<span class="due">${d.txt.split(" · ")[0]}</span>` : `<span class="due ${d.cls}">${d.txt}</span>`;
+}
+function subItem(s,i,count){
+  const check=`<input type="checkbox" ${s.done?'checked':''} ${canEdit?'':'disabled'} data-check="${s.id}">`;
+  if(canEdit&&editingSub&&editingSub.id===s.id) return `<div class="sub-item editing">${check}
+      <input type="text" aria-label="Sub-task title" value="${esc(editingSub.title)}" data-subedit-title="${s.id}">
+      ${subExtras?`<input type="date" aria-label="Sub-task due date" value="${esc(editingSub.due)}" data-subedit-due="${s.id}">`:""}
+      <button class="btn primary" data-subsave="${s.id}">Save</button>
+      <button class="btn" data-subcancel="${s.id}">Cancel</button>
+    </div>`;
+  const move=canEdit&&subExtras&&count>1;
+  return `<div class="sub-item ${s.done?'done':''}" data-subitem="${s.id}">
+      ${move?`<span class="sub-grip" draggable="true" title="Drag to reorder" data-subgrip="${s.id}">⠿</span>`:""}
+      ${check}
+      <span class="stitle">${esc(s.title)}</span>
+      ${subDue(s)}
+      ${move?`<button class="sub-btn" title="Move up" data-subup="${s.id}" ${i===0?'disabled':''}>▲</button>
+      <button class="sub-btn" title="Move down" data-subdown="${s.id}" ${i===count-1?'disabled':''}>▼</button>`:""}
+      ${canEdit?`<button class="sub-btn" title="Edit" data-subedit="${s.id}">✏️</button>
+      <button class="sub-btn del" title="Delete" data-subdel="${s.id}">🗑️</button>`:""}
+    </div>`;
+}
+
 function subRow(p,subs){
   const tr=document.createElement("tr");
   tr.className="sub-row";
   let items = subs.length
-    ? subs.map(s=>`<div class="sub-item ${s.done?'done':''}">
-        <input type="checkbox" ${s.done?'checked':''} ${canEdit?'':'disabled'} data-check="${s.id}">
-        <span class="stitle">${esc(s.title)}</span>
-        ${canEdit?`<button class="sub-del" title="Delete" data-subdel="${s.id}">🗑️</button>`:""}
-      </div>`).join("")
+    ? subs.map((s,i)=>subItem(s,i,subs.length)).join("")
     : `<div class="sub-empty">No sub-tasks yet.${canEdit?" Add the first one below.":""}</div>`;
   const adder = canEdit ? `
     <div class="sub-add">
       <input type="text" placeholder="New sub-task…" data-subadd-input="${p.id}">
+      ${subExtras?`<input type="date" title="Due date (optional)" aria-label="Due date (optional)" data-subadd-due="${p.id}">`:""}
       <button data-subadd="${p.id}">Add</button>
     </div>
     <label class="sub-toggle"><input type="checkbox" ${p.auto_progress?'checked':''} data-autoprog="${p.id}">
@@ -420,7 +466,8 @@ function renderKpis(){
 
 /* ---------- editing gate ---------- */
 function setEditing(on){
-  canEdit=on;
+  canEdit=on; editingSub=null;
+  if(on&&!subExtras) showBanner("Sub-task due dates and reordering need a one-time database update. In the Supabase SQL editor, run: alter table public.subtasks add column if not exists due date, add column if not exists position integer;");
   $("#addBtn").disabled=!on;
   const pill=$("#lockPill");
   pill.textContent=on?"🔓 Editing on":"🔒 View only";
@@ -486,12 +533,48 @@ async function setArchived(id,on){
 /* ---------- sub-task operations ---------- */
 async function addSubtask(projectId,input){
   const title=input.value.trim(); if(!title) return;
+  const row={project_id:projectId,title,done:false};
+  const due=document.querySelector(`[data-subadd-due="${projectId}"]`)?.value;
+  if(due) row.due=due;
   input.disabled=true;
-  const {error}=await sb.from("subtasks").insert({project_id:projectId,title,done:false});
+  const {error}=await sb.from("subtasks").insert(row);
   input.disabled=false;
   if(error){ flash("Add failed: "+error.message); return; }
   input.value=""; openRows.add(projectId); await loadProjects();
   const again=document.querySelector(`[data-subadd-input="${projectId}"]`); if(again) again.focus();
+}
+function findSub(id){ return Object.values(subtasks).flat().find(s=>s.id===id); }
+function startSubEdit(id){
+  const s=findSub(id); if(!s) return;
+  editingSub={id,title:s.title,due:s.due||""}; render();
+  const inp=document.querySelector(`[data-subedit-title="${id}"]`); if(inp){ inp.focus(); inp.select(); }
+}
+function cancelSubEdit(){ editingSub=null; render(); }
+async function saveSubEdit(){
+  const draft=editingSub; if(!draft) return;
+  const title=draft.title.trim();
+  if(!title){ flash("Sub-task title is required"); return; }
+  const row={title}; if(subExtras) row.due=draft.due||null;
+  const {error}=await sb.from("subtasks").update(row).eq("id",draft.id);
+  if(error){ flash("Save failed: "+error.message); return; }
+  if(editingSub===draft) editingSub=null;
+  flash("Saved ✓"); await loadProjects();
+}
+async function moveSubtask(id,toIndex){
+  const s=findSub(id); if(!s||savingOrder) return;
+  const list=subtasks[s.project_id], from=list.indexOf(s);
+  if(toIndex<0||toIndex>=list.length||toIndex===from) return;
+  list.splice(from,1); list.splice(toIndex,0,s);
+  const changed=[];
+  list.forEach((x,i)=>{ if(x.position!==i){ x.position=i; changed.push(x); } });
+  render();
+  savingOrder=true;
+  try{
+    const res=await Promise.all(changed.map(x=>sb.from("subtasks").update({position:x.position}).eq("id",x.id)));
+    const bad=res.find(r=>r.error);
+    if(bad) flash("Reorder failed: "+bad.error.message);
+    await loadProjects();
+  } finally { savingOrder=false; }
 }
 async function toggleSubtask(id,done){
   const {error}=await sb.from("subtasks").update({done}).eq("id",id);
@@ -524,7 +607,8 @@ function handleRowClick(e){
   const tog=t.dataset.toggle;
   if(tog){ const id=+tog; if(openRows.has(id))openRows.delete(id); else openRows.add(id); render(); return; }
   const ed=t.dataset.edit, dl=t.dataset.del, arc=t.dataset.archive, res=t.dataset.restore,
-        subdel=t.dataset.subdel, subadd=t.dataset.subadd;
+        subdel=t.dataset.subdel, subadd=t.dataset.subadd,
+        up=t.dataset.subup, down=t.dataset.subdown;
   if(ed) openModal(projects.find(p=>p.id==ed));
   else if(arc) setArchived(+arc,true);
   else if(res) setArchived(+res,false);
@@ -537,6 +621,13 @@ function handleRowClick(e){
       });
     }
   }
+  else if(t.dataset.subedit) startSubEdit(+t.dataset.subedit);
+  else if(t.dataset.subsave) saveSubEdit();
+  else if(t.dataset.subcancel) cancelSubEdit();
+  else if(up||down){
+    const s=findSub(+(up||down));
+    if(s) moveSubtask(s.id, subtasks[s.project_id].indexOf(s)+(up?-1:1));
+  }
   else if(subdel) deleteSubtask(+subdel);
   else if(subadd) addSubtask(+subadd, document.querySelector(`[data-subadd-input="${subadd}"]`));
 }
@@ -547,13 +638,60 @@ function handleRowChange(e){
 }
 function handleRowKey(e){
   if(e.key==="Enter"&&e.target.dataset.subaddInput) addSubtask(+e.target.dataset.subaddInput, e.target);
+  else if(e.target.dataset.subeditTitle||e.target.dataset.subeditDue){
+    if(e.key==="Enter"){ e.preventDefault(); saveSubEdit(); }
+    else if(e.key==="Escape") cancelSubEdit();
+  }
 }
-tbody.addEventListener("click",handleRowClick);
-tbody.addEventListener("change",handleRowChange);
-tbody.addEventListener("keydown",handleRowKey);
-$("#archiveBody").addEventListener("click",handleRowClick);
-$("#archiveBody").addEventListener("change",handleRowChange);
-$("#archiveBody").addEventListener("keydown",handleRowKey);
+// Keep the draft outside the DOM so a re-render doesn't lose it.
+function handleRowInput(e){
+  if(!editingSub) return;
+  if(e.target.dataset.subeditTitle) editingSub.title=e.target.value;
+  else if(e.target.dataset.subeditDue) editingSub.due=e.target.value;
+}
+
+/* drag to reorder (within one project) */
+function clearDropMarks(){ document.querySelectorAll(".drop-before,.drop-after").forEach(x=>x.classList.remove("drop-before","drop-after")); }
+function dropTarget(e){
+  if(!dragSub) return null;
+  const el=e.target.closest("[data-subitem]"), s=el&&findSub(+el.dataset.subitem);
+  if(!s||s.project_id!==dragSub.project_id) return null;
+  const r=el.getBoundingClientRect();
+  return {el,s,after:e.clientY>r.top+r.height/2};
+}
+function handleDragStart(e){
+  const id=e.target.dataset?.subgrip; if(!id) return;
+  dragSub=findSub(+id); if(!dragSub) return;
+  const item=e.target.closest(".sub-item");
+  e.dataTransfer.effectAllowed="move"; e.dataTransfer.setData("text/plain",id);
+  e.dataTransfer.setDragImage(item,10,10); item.classList.add("dragging");
+}
+function handleDragOver(e){
+  const t=dropTarget(e); clearDropMarks(); if(!t) return;
+  e.preventDefault(); e.dataTransfer.dropEffect="move";
+  if(t.s.id!==dragSub.id) t.el.classList.add(t.after?"drop-after":"drop-before");
+}
+function handleDrop(e){
+  const t=dropTarget(e); clearDropMarks(); if(!t) return;
+  e.preventDefault();
+  const list=subtasks[t.s.project_id], from=list.findIndex(x=>x.id===dragSub.id);
+  let to=list.indexOf(t.s)+(t.after?1:0); if(from<to) to--;
+  const id=dragSub.id; dragSub=null; moveSubtask(id,to);
+}
+function handleDragEnd(){
+  dragSub=null; clearDropMarks();
+  document.querySelectorAll(".dragging").forEach(x=>x.classList.remove("dragging"));
+}
+for(const body of [tbody,$("#archiveBody")]){
+  body.addEventListener("click",handleRowClick);
+  body.addEventListener("change",handleRowChange);
+  body.addEventListener("keydown",handleRowKey);
+  body.addEventListener("input",handleRowInput);
+  body.addEventListener("dragstart",handleDragStart);
+  body.addEventListener("dragover",handleDragOver);
+  body.addEventListener("drop",handleDrop);
+  body.addEventListener("dragend",handleDragEnd);
+}
 
 document.querySelectorAll("thead th[data-sort]").forEach(th=>{
   th.onclick=()=>{ const k=th.dataset.sort; if(sortKey===k)sortDir*=-1; else {sortKey=k;sortDir=1;} render(); };
